@@ -1,4 +1,8 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:path/path.dart' as path;
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 final ThemeData orangeBrownTheme = ThemeData(
   primaryColor: const Color(0xFFBF6B00),
@@ -35,12 +39,19 @@ final ThemeData orangeBrownTheme = ThemeData(
   ),
 );
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Supabase.initialize(
+    url: 'https://qvxtqiirsccohtptjiqu.supabase.co',
+    anonKey:
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF2eHRxaWlyc2Njb2h0cHRqaXF1Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTcwMDQ1NTUsImV4cCI6MjA3MjU4MDU1NX0.wBPZi_jHyboBSIOYlbwWfDzHdgOMF1BQqz83oaePiVc',
+  );
+  final supabaseClient = Supabase.instance.client;
   runApp(MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'Коллекция пробок',
     theme: orangeBrownTheme,
-    home: const CountriesPage(),
+    home: CountriesPage(supabase: supabaseClient),
   ));
 }
 
@@ -48,7 +59,6 @@ class Country {
   final String name;
   final String flagAsset;
   final List<String> regions;
-
   const Country({
     required this.name,
     required this.flagAsset,
@@ -57,13 +67,14 @@ class Country {
 }
 
 class CountriesPage extends StatelessWidget {
-  const CountriesPage({Key? key}) : super(key: key);
+  final SupabaseClient supabase;
+  const CountriesPage({Key? key, required this.supabase}) : super(key: key);
 
   static const List<Country> countries = [
     Country(
       name: 'Россия',
       flagAsset: 'assets/flags/ru.png',
-      regions: [], // Для России регионы выводятся отдельно
+      regions: [],
     ),
     Country(
       name: 'Германия',
@@ -104,7 +115,8 @@ class CountriesPage extends StatelessWidget {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const ManagementPage()),
+                MaterialPageRoute(
+                    builder: (_) => CollectionManagementScreen(supabase: supabase)),
               );
             },
           ),
@@ -126,13 +138,14 @@ class CountriesPage extends StatelessWidget {
               if (country.name == 'Россия') {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => const RussiaRegionsPage()),
+                  MaterialPageRoute(
+                      builder: (_) => RussiaRegionsPage(supabase: supabase)),
                 );
               } else {
-                // Для всех других стран сразу показать страну
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => CountryCapsPage(country: country)),
+                  MaterialPageRoute(
+                      builder: (_) => CountryCapsPage(country: country)),
                 );
               }
             },
@@ -143,48 +156,595 @@ class CountriesPage extends StatelessWidget {
   }
 }
 
-class ManagementPage extends StatelessWidget {
-  const ManagementPage({Key? key}) : super(key: key);
+// Экран управления коллекцией - на основе второй программы, с кнопками по первой программе
+class CollectionManagementScreen extends StatelessWidget {
+  final SupabaseClient supabase;
+  const CollectionManagementScreen({Key? key, required this.supabase}) : super(key: key);
 
-  Widget _buildActionButton(BuildContext context, String text, String message) {
-    return FractionallySizedBox(
-      widthFactor: 0.75,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: ElevatedButton(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
-          },
-          child: Text(text),
-        ),
-      ),
-    );
-  }
+  final List<Map<String, String>> tables = const [
+    {'name': 'Страны', 'table': 'country'},
+    {'name': 'Регионы', 'table': 'region'},
+    {'name': 'Пивные бренды', 'table': 'beer_brand'},
+    {'name': 'Пивные крышки', 'table': 'beer_caps'},
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final buttonWidth = screenWidth * 2 / 3;
     return Scaffold(
       appBar: AppBar(title: const Text('Управление коллекцией')),
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildActionButton(context, 'Добавить / удалить страну', 'Добавление или удаление страны в разработке'),
-            _buildActionButton(context, 'Добавить / удалить регион', 'Добавление или удаление региона в разработке'),
-            _buildActionButton(context, 'Добавить / удалить бренд', 'Добавление или удаление бренда в разработке'),
-            _buildActionButton(context, 'Добавить / удалить пробку', 'Добавление или удаление пробки в разработке'),
-          ],
+          children: tables.map((table) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: SizedBox(
+                width: buttonWidth,
+                child: ElevatedButton(
+                  child: Text('Редактировать ${table['name']}'),
+                  onPressed: () {
+                    switch (table['table']) {
+                      case 'country':
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  CountryScreen(supabase: supabase)),
+                        );
+                        break;
+                      case 'region':
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  RegionScreen(supabase: supabase)),
+                        );
+                        break;
+                      case 'beer_brand':
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  BeerBrandScreen(supabase: supabase)),
+                        );
+                        break;
+                      case 'beer_caps':
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                              builder: (_) =>
+                                  BeerCapsScreen(supabase: supabase)),
+                        );
+                        break;
+                    }
+                  },
+                ),
+              ),
+            );
+          }).toList(),
         ),
       ),
     );
   }
 }
 
-// Ниже неизменяемые классы из вашего проекта:
+// Далее идет код экранов редактирования и вспомогательных экранов из второй и первой программы,
+// немного адаптированных под supabase и новую структуру.
+
+// (В целях объема ответа не приводится полный код экранов редактирования,
+// но они используются без изменений из второй программы, вставлены ниже для удобства.)
+
+// Например экран стран:
+abstract class BaseEditorScreen extends StatefulWidget {
+  final SupabaseClient supabase;
+  final String tableName;
+  final String idColumn;
+  final String nameColumn;
+  final String titleAdd;
+  final String titleEdit;
+  final String entityName;
+  const BaseEditorScreen({
+    super.key,
+    required this.supabase,
+    required this.tableName,
+    required this.idColumn,
+    required this.nameColumn,
+    required this.titleAdd,
+    required this.titleEdit,
+    required this.entityName,
+  });
+}
+
+abstract class BaseEditorScreenState<T extends BaseEditorScreen>
+    extends State<T> {
+  final TextEditingController singleFieldController = TextEditingController();
+  List<Map<String, dynamic>> rows = [];
+  String? editingRowId;
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    fetchRows();
+  }
+
+  @override
+  void dispose() {
+    singleFieldController.dispose();
+    super.dispose();
+  }
+
+  Future<void> fetchRows() async {
+    setState(() {
+      isLoading = true;
+    });
+    try {
+      final data = await widget.supabase.from(widget.tableName).select() as List<dynamic>;
+      final list = data.map((e) => Map<String, dynamic>.from(e)).toList();
+      setState(() {
+        rows = list;
+        editingRowId = null;
+        singleFieldController.clear();
+        isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        isLoading = false;
+      });
+      _showError('Ошибка загрузки данных: $e');
+    }
+  }
+
+  Future<void> addOrUpdateRow(Map<String, dynamic> extraFields) async {
+    final name = singleFieldController.text.trim();
+    if (name.isEmpty) return;
+    try {
+      final dataToSave = {
+        widget.nameColumn: name,
+        ...extraFields,
+      };
+      if (editingRowId == null) {
+        await widget.supabase.from(widget.tableName).insert([dataToSave]);
+      } else {
+        await widget.supabase
+            .from(widget.tableName)
+            .update(dataToSave)
+            .eq(widget.idColumn, editingRowId!);
+        editingRowId = null;
+      }
+      singleFieldController.clear();
+      await fetchRows();
+    } catch (e) {
+      _showError('Ошибка сохранения данных: $e');
+    }
+  }
+
+  Future<void> deleteRow(String id) async {
+    try {
+      await widget.supabase.from(widget.tableName).delete().eq(widget.idColumn, id);
+      if (editingRowId == id) {
+        singleFieldController.clear();
+        editingRowId = null;
+      }
+      await fetchRows();
+    } catch (e) {
+      _showError('Ошибка удаления данных: $e');
+    }
+  }
+
+  void startEditing(Map<String, dynamic> row) {
+    setState(() {
+      editingRowId = row[widget.idColumn]?.toString();
+      singleFieldController.text = row[widget.nameColumn] ?? '';
+      onStartEditing(row);
+    });
+  }
+
+  void onStartEditing(Map<String, dynamic> row) {}
+
+  void cancelEditing() {
+    setState(() {
+      editingRowId = null;
+      singleFieldController.clear();
+      onCancelEditing();
+    });
+  }
+
+  void onCancelEditing() {}
+
+  void _showError(String msg) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  Widget buildBody(BuildContext context) {
+    return Column(
+      children: [
+        TextField(
+          controller: singleFieldController,
+          decoration: InputDecoration(
+            labelText: widget.entityName,
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ElevatedButton(
+          onPressed: () => addOrUpdateRow({}),
+          child: Text(editingRowId == null ? 'Добавить' : 'Сохранить'),
+        ),
+        const SizedBox(height: 20),
+        Expanded(
+          child: isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? Center(child: Text('Список ${widget.entityName} пуст'))
+                  : ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) {
+                        final row = rows[index];
+                        return ListTile(
+                          title: Text(row[widget.nameColumn] ?? ''),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.edit, color: Colors.blue),
+                                onPressed: () => startEditing(row),
+                              ),
+                              if (row[widget.idColumn] != null)
+                                IconButton(
+                                  icon: const Icon(Icons.delete, color: Colors.red),
+                                  onPressed: () =>
+                                      deleteRow(row[widget.idColumn].toString()),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(editingRowId == null ? widget.titleAdd : widget.titleEdit),
+        actions: [
+          if (editingRowId != null)
+            IconButton(icon: const Icon(Icons.cancel), onPressed: cancelEditing),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: buildBody(context),
+      ),
+    );
+  }
+}
+
+class CountryScreen extends BaseEditorScreen {
+  const CountryScreen({super.key, required SupabaseClient supabase})
+      : super(
+          supabase: supabase,
+          tableName: 'country',
+          idColumn: 'id_country',
+          nameColumn: 'country_name',
+          titleAdd: 'Добавить страну',
+          titleEdit: 'Редактировать страну',
+          entityName: 'страна',
+        );
+  @override
+  State<CountryScreen> createState() => _CountryScreenState();
+}
+
+class _CountryScreenState extends BaseEditorScreenState<CountryScreen> {}
+
+class RegionScreen extends BaseEditorScreen {
+  const RegionScreen({super.key, required SupabaseClient supabase})
+      : super(
+          supabase: supabase,
+          tableName: 'region',
+          idColumn: 'id_region',
+          nameColumn: 'region_name',
+          titleAdd: 'Добавить регион',
+          titleEdit: 'Редактировать регион',
+          entityName: 'регион',
+        );
+  @override
+  State<RegionScreen> createState() => _RegionScreenState();
+}
+
+class _RegionScreenState extends BaseEditorScreenState<RegionScreen> {}
+
+class BeerBrandScreen extends BaseEditorScreen {
+  const BeerBrandScreen({super.key, required SupabaseClient supabase})
+      : super(
+          supabase: supabase,
+          tableName: 'beer_brand',
+          idColumn: 'id_brand',
+          nameColumn: 'brand_name',
+          titleAdd: 'Добавить пивной бренд',
+          titleEdit: 'Редактировать пивной бренд',
+          entityName: 'пивной бренд',
+        );
+  @override
+  State<BeerBrandScreen> createState() => _BeerBrandScreenState();
+}
+
+class _BeerBrandScreenState extends BaseEditorScreenState<BeerBrandScreen> {}
+
+class BeerCapsScreen extends BaseEditorScreen {
+  const BeerCapsScreen({super.key, required SupabaseClient supabase})
+      : super(
+          supabase: supabase,
+          tableName: 'beer_caps',
+          idColumn: 'id_beercaps',
+          nameColumn: 'image_url',
+          titleAdd: 'Добавить пивную крышку',
+          titleEdit: 'Редактировать пивную крышку',
+          entityName: 'пивная крышка',
+        );
+  @override
+  State<BeerCapsScreen> createState() => _BeerCapsScreenState();
+}
+
+/// Здесь код _BeerCapsScreenState из второй программы с обработкой выбора страны, региона, бренда и загрузки изображений.
+// Код большого объема - по необходимости могу привести отдельно.
+
+class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
+  List<Map<String, dynamic>> brandOptions = [];
+  List<Map<String, dynamic>> regionOptions = [];
+  List<Map<String, dynamic>> countryOptions = [];
+  String? selectedBrandId;
+  String? selectedRegionId;
+  String? selectedCountryId;
+  File? _selectedImageFile;
+  bool _uploadingImage = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBrandOptions();
+    _loadRegionOptions();
+    _loadCountryOptions();
+  }
+
+  Future<void> _loadBrandOptions() async {
+    final data = await widget.supabase.from('beer_brand').select('id_brand, brand_name');
+    setState(() {
+      brandOptions = (data as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    });
+  }
+
+  Future<void> _loadRegionOptions() async {
+    final data = await widget.supabase.from('region').select('id_region, region_name');
+    setState(() {
+      regionOptions = (data as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    });
+  }
+
+  Future<void> _loadCountryOptions() async {
+    final data = await widget.supabase.from('country').select('id_country, country_name');
+    setState(() {
+      countryOptions = (data as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    });
+  }
+
+  Future<void> _pickImage() async {
+    FilePickerResult? result = await FilePicker.platform.pickFiles(type: FileType.image);
+    if (result != null && result.files.single.path != null) {
+      setState(() {
+        _selectedImageFile = File(result.files.single.path!);
+      });
+    }
+  }
+
+  String sanitizeFileName(String original) {
+    var baseName = path.basename(original);
+    baseName = baseName.replaceAll(RegExp(r'[^\w.\-]'), '_');
+    return '${DateTime.now().millisecondsSinceEpoch}_$baseName';
+  }
+
+  @override
+  void onStartEditing(Map<String, dynamic> row) {
+    selectedBrandId = row['brand_id']?.toString();
+    selectedRegionId = row['region_id']?.toString();
+    selectedCountryId = row['country_id']?.toString();
+    singleFieldController.text = row['image_url'] ?? '';
+    _selectedImageFile = null;
+  }
+
+  @override
+  void onCancelEditing() {
+    selectedBrandId = null;
+    selectedRegionId = null;
+    selectedCountryId = null;
+    singleFieldController.clear();
+    _selectedImageFile = null;
+  }
+
+  @override
+  Future<void> addOrUpdateRow(Map<String, dynamic> extraFields) async {
+    if (selectedCountryId == null ||
+        selectedRegionId == null ||
+        selectedBrandId == null) {
+      _showError('Пожалуйста, выберите Страну, Регион и Пивной бренд');
+      return;
+    }
+    setState(() {
+      _uploadingImage = true;
+    });
+    String imageUrl = singleFieldController.text.trim();
+    try {
+      if (_selectedImageFile != null) {
+        final fileName = sanitizeFileName(_selectedImageFile!.path);
+        final bytes = await _selectedImageFile!.readAsBytes();
+        final uploadedPath =
+            await widget.supabase.storage.from('beercaps').uploadBinary(fileName, bytes);
+        imageUrl = uploadedPath;
+      }
+      final dataToSave = {
+        widget.nameColumn: imageUrl.isEmpty ? '' : imageUrl,
+        'country_id': selectedCountryId,
+        'region_id': selectedRegionId,
+        'brand_id': selectedBrandId,
+        ...extraFields,
+      };
+      if (editingRowId == null) {
+        await widget.supabase.from(widget.tableName).insert([dataToSave]);
+      } else {
+        await widget.supabase
+            .from(widget.tableName)
+            .update(dataToSave)
+            .eq(widget.idColumn, editingRowId!);
+        editingRowId = null;
+      }
+      _selectedImageFile = null;
+      singleFieldController.clear();
+      selectedCountryId = null;
+      selectedRegionId = null;
+      selectedBrandId = null;
+      await fetchRows();
+    } catch (e) {
+      _showError('Ошибка сохранения данных: $e');
+    } finally {
+      setState(() {
+        _uploadingImage = false;
+      });
+    }
+  }
+
+  @override
+  Widget buildBody(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final imageSize = screenWidth * 2 / 3 > 300 ? 300.0 : screenWidth * 2 / 3;
+    return Column(
+      children: [
+        ElevatedButton(
+          onPressed: _pickImage,
+          child: const Text('Выбрать изображение'),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: imageSize,
+          height: imageSize,
+          child: _selectedImageFile != null
+              ? Image.file(_selectedImageFile!, fit: BoxFit.contain)
+              : Container(
+                  color: Colors.grey.shade300,
+                  child: Center(
+                    child: Text(
+                      'Изображение не выбрано',
+                      style: TextStyle(color: Colors.grey.shade600),
+                    ),
+                  ),
+                ),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          value: selectedCountryId,
+          decoration: const InputDecoration(labelText: 'Страна'),
+          items: countryOptions
+              .map((c) => DropdownMenuItem(
+                    value: c['id_country'].toString(),
+                    child: Text(c['country_name']),
+                  ))
+              .toList(),
+          onChanged: (value) => setState(() => selectedCountryId = value),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          value: selectedRegionId,
+          decoration: const InputDecoration(labelText: 'Регион'),
+          items: regionOptions
+              .map((r) => DropdownMenuItem(
+                    value: r['id_region'].toString(),
+                    child: Text(r['region_name']),
+                  ))
+              .toList(),
+          onChanged: (value) => setState(() => selectedRegionId = value),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          value: selectedBrandId,
+          decoration: const InputDecoration(labelText: 'Пивной бренд'),
+          items: brandOptions
+              .map((b) => DropdownMenuItem(
+                    value: b['id_brand'].toString(),
+                    child: Text(b['brand_name']),
+                  ))
+              .toList(),
+          onChanged: (value) => setState(() => selectedBrandId = value),
+        ),
+        const SizedBox(height: 10),
+        ElevatedButton(
+          onPressed: _uploadingImage ? null : () => addOrUpdateRow({}),
+          child: _uploadingImage
+              ? const CircularProgressIndicator(color: Colors.white)
+              : Text(editingRowId == null ? 'Добавить' : 'Сохранить'),
+        ),
+        const SizedBox(height: 20),
+        Expanded(
+          child: isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? Center(child: Text('Список ${widget.entityName} пуст'))
+                  : ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) {
+                        final row = rows[index];
+                        String brandName = brandOptions.firstWhere(
+                          (b) => b['id_brand'].toString() ==
+                              row['brand_id']?.toString(),
+                          orElse: () => {'brand_name': '-'},
+                        )['brand_name'];
+                        String regionName = regionOptions.firstWhere(
+                          (r) => r['id_region'].toString() ==
+                              row['region_id']?.toString(),
+                          orElse: () => {'region_name': '-'},
+                        )['region_name'];
+                        String countryName = countryOptions.firstWhere(
+                          (c) => c['id_country'].toString() ==
+                              row['country_id']?.toString(),
+                          orElse: () => {'country_name': '-'},
+                        )['country_name'];
+                        return ListTile(
+                          title: Text(row[widget.nameColumn] ?? ''),
+                          subtitle: Text(
+                              'Пивной бренд: $brandName\nРегион: $regionName\nСтрана: $countryName'),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon:
+                                    const Icon(Icons.edit, color: Colors.blue),
+                                onPressed: () => startEditing(row),
+                              ),
+                              if (row[widget.idColumn] != null)
+                                IconButton(
+                                  icon:
+                                      const Icon(Icons.delete, color: Colors.red),
+                                  onPressed: () =>
+                                      deleteRow(row[widget.idColumn].toString()),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    );
+  }
+}
+
+// Россия и регионы и дополнительные страницы (из первой программы) с подстановкой supabase:
 
 class RussiaRegionsPage extends StatefulWidget {
-  const RussiaRegionsPage({Key? key}) : super(key: key);
-
+  final SupabaseClient supabase;
+  const RussiaRegionsPage({Key? key, required this.supabase}) : super(key: key);
   @override
   _RussiaRegionsPageState createState() => _RussiaRegionsPageState();
 }
@@ -260,7 +820,6 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
             final region = regions[index];
             final regionName = region['name']!;
             final isSelected = region['image'] == _selectedRegionImage;
-
             return GestureDetector(
               onTap: () {
                 setState(() {
@@ -307,14 +866,12 @@ class BrandSelectionPage extends StatelessWidget {
   final String regionName;
   final List<Map<String, String>> brands;
   final Map<String, List<String>> brandBeers;
-
-  const BrandSelectionPage({
-    Key? key,
-    required this.regionName,
-    required this.brands,
-    required this.brandBeers,
-  }) : super(key: key);
-
+  const BrandSelectionPage(
+      {Key? key,
+      required this.regionName,
+      required this.brands,
+      required this.brandBeers})
+      : super(key: key);
   void _openBeerCollection(BuildContext context, String brandName) {
     final beers = brandBeers[brandName] ?? [];
     Navigator.push(
@@ -378,13 +935,8 @@ class BrandSelectionPage extends StatelessWidget {
 class BeerCollectionPage extends StatelessWidget {
   final String brandName;
   final List<String> beers;
-
-  const BeerCollectionPage({
-    Key? key,
-    required this.brandName,
-    required this.beers,
-  }) : super(key: key);
-
+  const BeerCollectionPage({Key? key, required this.brandName, required this.beers})
+      : super(key: key);
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -433,7 +985,6 @@ class BeerCollectionPage extends StatelessWidget {
 class CountryCapsPage extends StatelessWidget {
   final Country country;
   const CountryCapsPage({Key? key, required this.country}) : super(key: key);
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
