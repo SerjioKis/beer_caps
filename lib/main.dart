@@ -156,7 +156,7 @@ class CountriesPage extends StatelessWidget {
   }
 }
 
-// Экран управления коллекцией - на основе второй программы, с кнопками по первой программе
+// Экран управления коллекцией
 class CollectionManagementScreen extends StatelessWidget {
   final SupabaseClient supabase;
   const CollectionManagementScreen({Key? key, required this.supabase}) : super(key: key);
@@ -226,13 +226,7 @@ class CollectionManagementScreen extends StatelessWidget {
   }
 }
 
-// Далее идет код экранов редактирования и вспомогательных экранов из второй и первой программы,
-// немного адаптированных под supabase и новую структуру.
-
-// (В целях объема ответа не приводится полный код экранов редактирования,
-// но они используются без изменений из второй программы, вставлены ниже для удобства.)
-
-// Например экран стран:
+// Экран стран
 abstract class BaseEditorScreen extends StatefulWidget {
   final SupabaseClient supabase;
   final String tableName;
@@ -439,7 +433,178 @@ class CountryScreen extends BaseEditorScreen {
   State<CountryScreen> createState() => _CountryScreenState();
 }
 
-class _CountryScreenState extends BaseEditorScreenState<CountryScreen> {}
+class _CountryScreenState extends BaseEditorScreenState<CountryScreen> {
+  File? _selectedFlagImage;
+  String? _flagImageUrl; // Публичный URL флага
+  bool _uploadingFlagImage = false;
+
+  Future<void> _pickFlagImage() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.image);
+    if (result != null && result.files.single.path != null) {
+      setState(() {
+        _selectedFlagImage = File(result.files.single.path!);
+      });
+    }
+  }
+
+  String sanitizeFileName(String original) {
+    final baseName = path.basename(original).replaceAll(RegExp(r'[^\w.\-]'), '_');
+    return '${DateTime.now().millisecondsSinceEpoch}_$baseName';
+  }
+
+  @override
+  void onStartEditing(Map<String, dynamic> row) {
+    super.onStartEditing(row);
+    // Загружаем публичный URL изображения из поля country_img
+    _flagImageUrl = row['country_img'];
+    _selectedFlagImage = null; // Сброс выбранного файла, т.к. мы загружаем из сети
+  }
+
+  @override
+  void onCancelEditing() {
+    super.onCancelEditing();
+    _flagImageUrl = null;
+    _selectedFlagImage = null;
+  }
+
+  @override
+  Future<void> addOrUpdateRow(Map<String, dynamic> extraFields) async {
+    setState(() {
+      _uploadingFlagImage = true;
+    });
+
+    String? imageUrl = _flagImageUrl;
+
+    try {
+      if (_selectedFlagImage != null) {
+        final fileName = sanitizeFileName(_selectedFlagImage!.path);
+        final bytes = await _selectedFlagImage!.readAsBytes();
+
+        // Загружаем файл в бакет 'country_img'
+        final uploadedPath = await widget.supabase.storage.from('country_img').uploadBinary(fileName, bytes);
+
+        // Убираем из пути бакет 'country_img/', чтобы не дублировать в URL
+        String normalizedPath = uploadedPath;
+        if (uploadedPath.startsWith('country_img/')) {
+          normalizedPath = uploadedPath.substring('country_img/'.length);
+        }
+
+        // Получаем публичный URL файла
+        final publicUrl = widget.supabase.storage.from('country_img').getPublicUrl(normalizedPath);
+        imageUrl = publicUrl;
+      }
+
+      final dataToSave = {
+        widget.nameColumn: singleFieldController.text.trim(),
+        'country_img': imageUrl,
+        ...extraFields,
+      };
+
+      if (editingRowId == null) {
+        await widget.supabase.from(widget.tableName).insert([dataToSave]);
+      } else {
+        await widget.supabase
+            .from(widget.tableName)
+            .update(dataToSave)
+            .eq(widget.idColumn, editingRowId!);
+        editingRowId = null;
+        _flagImageUrl = null;
+      }
+
+      _selectedFlagImage = null;
+      singleFieldController.clear();
+      await fetchRows();
+    } catch (e) {
+      _showError('Ошибка сохранения данных: $e');
+    } finally {
+      setState(() {
+        _uploadingFlagImage = false;
+      });
+    }
+  }
+
+
+  @override
+  Widget buildBody(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final imageWidth = screenWidth * 2 / 3;
+    final imageHeight = imageWidth * 2 / 3;
+
+    Widget flagImageWidget;
+    if (_selectedFlagImage != null) {
+      flagImageWidget = Image.file(_selectedFlagImage!, fit: BoxFit.contain);
+    } else if (_flagImageUrl != null && _flagImageUrl!.startsWith('http')) {
+      flagImageWidget = Image.network(_flagImageUrl!, fit: BoxFit.contain);
+    } else {
+      flagImageWidget = Container(
+        color: Colors.grey.shade300,
+        child: Center(
+          child: Text('Флаг не выбран', style: TextStyle(color: Colors.grey.shade600)),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        ElevatedButton(
+          onPressed: _uploadingFlagImage ? null : _pickFlagImage,
+          child: const Text('Выбрать изображение флага'),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: imageWidth,
+          height: imageHeight,
+          child: flagImageWidget,
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: singleFieldController,
+          decoration: InputDecoration(
+            labelText: widget.entityName,
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ElevatedButton(
+          onPressed: _uploadingFlagImage ? null : () => addOrUpdateRow({}),
+          child: _uploadingFlagImage
+              ? const CircularProgressIndicator(color: Colors.white)
+              : Text(editingRowId == null ? 'Добавить' : 'Сохранить'),
+        ),
+        const SizedBox(height: 20),
+        Expanded(
+          child: isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? Center(child: Text('Список ${widget.entityName} пуст'))
+                  : ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) {
+                        final row = rows[index];
+                        return ListTile(
+                          title: Text(row[widget.nameColumn] ?? ''),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.edit, color: Colors.blue),
+                                onPressed: () => startEditing(row),
+                              ),
+                              if (row[widget.idColumn] != null)
+                                IconButton(
+                                  icon: const Icon(Icons.delete, color: Colors.red),
+                                  onPressed: () => deleteRow(row[widget.idColumn].toString()),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    );
+  }
+}
 
 class RegionScreen extends BaseEditorScreen {
   const RegionScreen({super.key, required SupabaseClient supabase})
@@ -489,9 +654,6 @@ class BeerCapsScreen extends BaseEditorScreen {
   @override
   State<BeerCapsScreen> createState() => _BeerCapsScreenState();
 }
-
-/// Здесь код _BeerCapsScreenState из второй программы с обработкой выбора страны, региона, бренда и загрузки изображений.
-// Код большого объема - по необходимости могу привести отдельно.
 
 class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
   List<Map<String, dynamic>> brandOptions = [];
@@ -740,7 +902,7 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
   }
 }
 
-// Россия и регионы и дополнительные страницы (из первой программы) с подстановкой supabase:
+// Россия и регионы с подстановкой supabase:
 
 class RussiaRegionsPage extends StatefulWidget {
   final SupabaseClient supabase;
