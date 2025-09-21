@@ -798,15 +798,193 @@ class BeerBrandScreen extends BaseEditorScreen {
           tableName: 'beer_brand',
           idColumn: 'id_brand',
           nameColumn: 'brand_name',
-          titleAdd: 'Добавить пивной бренд',
-          titleEdit: 'Редактировать пивной бренд',
-          entityName: 'пивной бренд',
+          titleAdd: 'Добавить бренд',
+          titleEdit: 'Изменить бренд',
+          entityName: 'Наименование бренда',
         );
   @override
   State<BeerBrandScreen> createState() => _BeerBrandScreenState();
 }
 
-class _BeerBrandScreenState extends BaseEditorScreenState<BeerBrandScreen> {}
+class _BeerBrandScreenState extends BaseEditorScreenState<BeerBrandScreen> {
+  File? selectedImageFile;
+  String? brandImageUrl;
+  bool uploadingImage = false;
+
+  Future<void> pickImage() async {
+    final result = await FilePicker.platform.pickFiles(type: FileType.image);
+    if (result != null && result.files.single.path != null) {
+      setState(() {
+        selectedImageFile = File(result.files.single.path!);
+      });
+    }
+  }
+
+  String sanitizeFileName(String original) {
+    final baseName = path.basename(original).replaceAll(RegExp(r'[^\w.\-]'), '_');
+    return '${DateTime.now().millisecondsSinceEpoch}_$baseName';
+  }
+
+  @override
+  void onStartEditing(Map<String, dynamic> row) {
+    super.onStartEditing(row);
+    brandImageUrl = row['brand_img'] as String?;
+    selectedImageFile = null;
+  }
+
+  @override
+  void onCancelEditing() {
+    super.onCancelEditing();
+    brandImageUrl = null;
+    selectedImageFile = null;
+  }
+
+  @override
+  Future<void> addOrUpdateRow(Map<String, dynamic> extraFields) async {
+    final name = singleFieldController.text.trim();
+    if (name.isEmpty) {
+      return;
+    }
+    setState(() {
+      uploadingImage = true;
+    });
+
+    String? imageUrl = brandImageUrl;
+    try {
+      if (selectedImageFile != null) {
+        final fileName = sanitizeFileName(selectedImageFile!.path);
+        final bytes = await selectedImageFile!.readAsBytes();
+        final uploadedPath =
+            await widget.supabase.storage.from('brands_img').uploadBinary(fileName, bytes);
+        String normalizedPath = uploadedPath;
+        if (uploadedPath.startsWith('brands_img/')) {
+          normalizedPath = uploadedPath.substring('brands_img/'.length);
+        }
+        imageUrl = widget.supabase.storage.from('brands_img').getPublicUrl(normalizedPath);
+      }
+
+      final dataToSave = {
+        widget.nameColumn: name,
+        'brand_img': imageUrl,
+        ...extraFields,
+      };
+
+      if (editingRowId == null) {
+        await widget.supabase.from(widget.tableName).insert(dataToSave);
+      } else {
+        await widget.supabase
+            .from(widget.tableName)
+            .update(dataToSave)
+            .eq(widget.idColumn, editingRowId!);
+      }
+      editingRowId = null;
+      brandImageUrl = null;
+      selectedImageFile = null;
+      singleFieldController.clear();
+
+      await fetchRows();
+    } catch (e) {
+      _showError(e.toString());
+    } finally {
+      setState(() {
+        uploadingImage = false;
+      });
+    }
+  }
+
+  @override
+  Widget buildBody(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final imageWidth = screenWidth * 2 / 3;
+
+    Widget brandImageWidget;
+    if (selectedImageFile != null) {
+      brandImageWidget = Image.file(
+        selectedImageFile!,
+        fit: BoxFit.contain,
+        width: imageWidth,
+      );
+    } else if (brandImageUrl != null && brandImageUrl!.startsWith('http')) {
+      brandImageWidget = Image.network(
+        brandImageUrl!,
+        fit: BoxFit.contain,
+        width: imageWidth,
+      );
+    } else {
+      brandImageWidget = Container(
+        width: imageWidth,
+        height: imageWidth * 2 / 3,
+        color: Colors.grey.shade300,
+        child: Center(
+          child: Text(
+            'Изображение бренда отсутствует',
+            style: TextStyle(color: Colors.grey.shade600),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        ElevatedButton(
+          onPressed: uploadingImage ? null : pickImage,
+          child: const Text('Выбрать изображение бренда'),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          width: imageWidth,
+          child: brandImageWidget,
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: singleFieldController,
+          decoration: InputDecoration(
+            labelText: widget.entityName,
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        ElevatedButton(
+          onPressed: uploadingImage ? null : () => addOrUpdateRow({}),
+          child: uploadingImage
+              ? const CircularProgressIndicator(color: Colors.white)
+              : Text(editingRowId == null ? 'Добавить' : 'Сохранить'),
+        ),
+        const SizedBox(height: 20),
+        Expanded(
+          child: isLoading
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? Center(child: Text(widget.entityName))
+                  : ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) {
+                        final row = rows[index];
+                        return ListTile(
+                          title: Text(row[widget.nameColumn] ?? ''),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.edit, color: Colors.blue),
+                                onPressed: () => startEditing(row),
+                              ),
+                              if (row[widget.idColumn] != null)
+                                IconButton(
+                                  icon: const Icon(Icons.delete, color: Colors.red),
+                                  onPressed: () => deleteRow(row[widget.idColumn].toString()),
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+        ),
+      ],
+    );
+  }
+}
 
 class BeerCapsScreen extends BaseEditorScreen {
   const BeerCapsScreen({super.key, required SupabaseClient supabase})
@@ -816,8 +994,8 @@ class BeerCapsScreen extends BaseEditorScreen {
           idColumn: 'id_beercaps',
           nameColumn: 'image_url',
           titleAdd: 'Добавить пивную крышку',
-          titleEdit: 'Редактировать пивную крышку',
-          entityName: 'пивная крышка',
+          titleEdit: 'Изменить пивную крышку',
+          entityName: 'Пивная крышка',
         );
   @override
   State<BeerCapsScreen> createState() => _BeerCapsScreenState();
@@ -831,6 +1009,7 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
   String? selectedRegionId;
   String? selectedCountryId;
   File? _selectedImageFile;
+  String? _capImageUrl;
   bool _uploadingImage = false;
 
   @override
@@ -867,6 +1046,7 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
     if (result != null && result.files.single.path != null) {
       setState(() {
         _selectedImageFile = File(result.files.single.path!);
+        _capImageUrl = null; // Сбрасываем публичный URL при загрузке нового файла
       });
     }
   }
@@ -884,6 +1064,31 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
     selectedCountryId = row['country_id']?.toString();
     singleFieldController.text = row['image_url'] ?? '';
     _selectedImageFile = null;
+
+    final fullUrl = row['image_url'] as String?;
+    if (fullUrl != null && fullUrl.isNotEmpty) {
+      try {
+        Uri uri = Uri.parse(fullUrl);
+        String? relativePath;
+        final segments = uri.pathSegments;
+        final bucketIndex = segments.indexOf('beercaps');
+        if (bucketIndex != -1 && bucketIndex + 1 < segments.length) {
+          relativePath = segments.sublist(bucketIndex + 1).join('/');
+        }
+        if (relativePath != null) {
+          final publicUrl = widget.supabase.storage.from('beercaps').getPublicUrl(relativePath);
+          setState(() {
+            _capImageUrl = publicUrl;
+          });
+          return;
+        }
+      } catch (e) {
+        // Ошибка разбора URL, сбрасываем
+      }
+    }
+    setState(() {
+      _capImageUrl = null;
+    });
   }
 
   @override
@@ -893,6 +1098,7 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
     selectedCountryId = null;
     singleFieldController.clear();
     _selectedImageFile = null;
+    _capImageUrl = null;
   }
 
   @override
@@ -911,12 +1117,13 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
       if (_selectedImageFile != null) {
         final fileName = sanitizeFileName(_selectedImageFile!.path);
         final bytes = await _selectedImageFile!.readAsBytes();
-        final uploadedPath =
-            await widget.supabase.storage.from('beercaps').uploadBinary(fileName, bytes);
-        imageUrl = uploadedPath;
+        await widget.supabase.storage.from('beercaps').uploadBinary(fileName, bytes);
+        imageUrl = widget.supabase.storage.from('beercaps').getPublicUrl(fileName);
+      } else if (_capImageUrl != null) {
+        imageUrl = singleFieldController.text.trim();
       }
       final dataToSave = {
-        widget.nameColumn: imageUrl.isEmpty ? '' : imageUrl,
+        'image_url': imageUrl.isEmpty ? '' : imageUrl,
         'country_id': selectedCountryId,
         'region_id': selectedRegionId,
         'brand_id': selectedBrandId,
@@ -932,6 +1139,7 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
         editingRowId = null;
       }
       _selectedImageFile = null;
+      _capImageUrl = null;
       singleFieldController.clear();
       selectedCountryId = null;
       selectedRegionId = null;
@@ -962,15 +1170,17 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
           height: imageSize,
           child: _selectedImageFile != null
               ? Image.file(_selectedImageFile!, fit: BoxFit.contain)
-              : Container(
-                  color: Colors.grey.shade300,
-                  child: Center(
-                    child: Text(
-                      'Изображение не выбрано',
-                      style: TextStyle(color: Colors.grey.shade600),
-                    ),
-                  ),
-                ),
+              : (_capImageUrl != null && _capImageUrl!.startsWith('http')
+                  ? Image.network(_capImageUrl!, fit: BoxFit.contain)
+                  : Container(
+                      color: Colors.grey.shade300,
+                      child: Center(
+                        child: Text(
+                          'Изображение не выбрано',
+                          style: TextStyle(color: Colors.grey.shade600),
+                        ),
+                      ),
+                    )),
         ),
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
@@ -1041,23 +1251,21 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
                           orElse: () => {'country_name': '-'},
                         )['country_name'];
                         return ListTile(
-                          title: Text(row[widget.nameColumn] ?? ''),
+                          // Показать ID записи вместо URL
+                          title: Text('Пробка №${row[widget.idColumn] ?? ''}'),
                           subtitle: Text(
                               'Пивной бренд: $brandName\nРегион: $regionName\nСтрана: $countryName'),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
-                                icon:
-                                    const Icon(Icons.edit, color: Colors.blue),
+                                icon: const Icon(Icons.edit, color: Colors.blue),
                                 onPressed: () => startEditing(row),
                               ),
                               if (row[widget.idColumn] != null)
                                 IconButton(
-                                  icon:
-                                      const Icon(Icons.delete, color: Colors.red),
-                                  onPressed: () =>
-                                      deleteRow(row[widget.idColumn].toString()),
+                                  icon: const Icon(Icons.delete, color: Colors.red),
+                                  onPressed: () => deleteRow(row[widget.idColumn].toString()),
                                 ),
                             ],
                           ),
@@ -1067,6 +1275,14 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
         ),
       ],
     );
+  }
+
+  void _showError(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: Colors.red),
+      );
+    }
   }
 }
 
