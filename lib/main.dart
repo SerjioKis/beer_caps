@@ -63,45 +63,77 @@ class Country {
     required this.name,
     required this.flagAsset,
     required this.regions,
+    String? flagUrl,
   });
 }
 
-class CountriesPage extends StatelessWidget {
+// Главный экран - список стран
+class CountriesPage extends StatefulWidget {
   final SupabaseClient supabase;
   const CountriesPage({Key? key, required this.supabase}) : super(key: key);
 
-  static const List<Country> countries = [
-    Country(
-      name: 'Россия',
-      flagAsset: 'assets/flags/ru.png',
-      regions: [],
-    ),
-    Country(
-      name: 'Германия',
-      flagAsset: 'assets/flags/de.png',
-      regions: [],
-    ),
-    Country(
-      name: 'Бельгия',
-      flagAsset: 'assets/flags/be.png',
-      regions: [],
-    ),
-    Country(
-      name: 'Чехия',
-      flagAsset: 'assets/flags/cz.png',
-      regions: [],
-    ),
-    Country(
-      name: 'США',
-      flagAsset: 'assets/flags/us.png',
-      regions: [],
-    ),
-    Country(
-      name: 'Великобритания',
-      flagAsset: 'assets/flags/gb.png',
-      regions: [],
-    ),
-  ];
+  @override
+  _CountriesPageState createState() => _CountriesPageState();
+}
+
+class _CountriesPageState extends State<CountriesPage> {
+  List<Map<String, dynamic>> countries = [];
+  bool isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    fetchCountries();
+  }
+
+  Future<void> fetchCountries() async {
+    setState(() {
+      isLoading = true;
+    });
+    try {
+      final response = await widget.supabase
+          .from('country')
+          .select('country_name, country_img');
+
+      setState(() {
+        countries = response.cast<Map<String, dynamic>>();
+        isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        isLoading = false;
+      });
+      print('Ошибка загрузки стран: $e');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ошибка загрузки стран: $e')),
+      );
+    }
+  }
+
+  void openCountryDetails(Map<String, dynamic> country) {
+    String countryName = country['country_name'] ?? '';
+    String? flagUrl = country['country_img'] as String?;
+
+    if (countryName.toLowerCase() == 'россия') {
+      // Перейти на экран регионов России
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => RussiaRegionsPage(supabase: widget.supabase),
+        ),
+      );
+    } else {
+      // Перейти на экран деталей страны с передачей объекта Country
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => CountryCapsPage(
+            country: Country(name: countryName, flagUrl: flagUrl, flagAsset: '', regions: []),
+          ),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -116,47 +148,61 @@ class CountriesPage extends StatelessWidget {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                    builder: (_) => CollectionManagementScreen(supabase: supabase)),
+                    builder: (_) => CollectionManagementScreen(supabase: widget.supabase)),
               );
             },
           ),
         ],
       ),
-      body: ListView.builder(
-        itemCount: countries.length,
-        itemBuilder: (context, index) {
-          final country = countries[index];
-          return ListTile(
-            leading: SizedBox(
-              width: 40,
-              height: 30,
-              child: Image.asset(country.flagAsset, fit: BoxFit.contain),
+      body: isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView.builder(
+              itemCount: countries.length,
+              itemBuilder: (context, index) {
+                final country = countries[index];
+                final flagUrl = country['country_img'] as String?;
+
+                return ListTile(
+                  leading: flagUrl != null && flagUrl.isNotEmpty
+                      ? Image.network(
+                          flagUrl,
+                          width: 40,
+                          height: 30,
+                          fit: BoxFit.contain,
+                          errorBuilder: (context, error, stackTrace) {
+                            return Container(
+                              width: 40,
+                              height: 30,
+                              color: Colors.grey.shade300,
+                              child: const Center(
+                                child: Icon(Icons.broken_image, size: 20),
+                              ),
+                            );
+                          },
+                        )
+                      : Container(
+                          width: 40,
+                          height: 30,
+                          color: Colors.grey.shade300,
+                          child: const Center(
+                            child: Text(
+                              'Нет\nфлага',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 10, color: Colors.grey),
+                            ),
+                          ),
+                        ),
+                  title: Text(country['country_name'] ?? 'Без названия'),
+                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                  onTap: () => openCountryDetails(country),
+                );
+              },
             ),
-            title: Text(country.name, style: Theme.of(context).textTheme.titleLarge),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: () {
-              if (country.name == 'Россия') {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => RussiaRegionsPage(supabase: supabase)),
-                );
-              } else {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => CountryCapsPage(country: country)),
-                );
-              }
-            },
-          );
-        },
-      ),
     );
   }
 }
 
-// Экран управления коллекцией
+// Экран управления коллекцией (добавление или изменение элементов коллекции)
 class CollectionManagementScreen extends StatelessWidget {
   final SupabaseClient supabase;
   const CollectionManagementScreen({Key? key, required this.supabase}) : super(key: key);
@@ -226,7 +272,7 @@ class CollectionManagementScreen extends StatelessWidget {
   }
 }
 
-// Экран стран
+// Шаблон экранов редактирования
 abstract class BaseEditorScreen extends StatefulWidget {
   final SupabaseClient supabase;
   final String tableName;
@@ -418,6 +464,7 @@ abstract class BaseEditorScreenState<T extends BaseEditorScreen>
   }
 }
 
+// Экран добавления или редактирования страны
 class CountryScreen extends BaseEditorScreen {
   const CountryScreen({super.key, required SupabaseClient supabase})
       : super(
@@ -606,6 +653,7 @@ class _CountryScreenState extends BaseEditorScreenState<CountryScreen> {
   }
 }
 
+// Экран добавления или редактирования региона России
 class RegionScreen extends BaseEditorScreen {
   const RegionScreen({super.key, required SupabaseClient supabase})
       : super(
@@ -791,6 +839,7 @@ class _RegionScreenState extends BaseEditorScreenState<RegionScreen> {
   }
 }
 
+// Экран добавления или редактирования пивного бренда выбранного региона России
 class BeerBrandScreen extends BaseEditorScreen {
   const BeerBrandScreen({super.key, required SupabaseClient supabase})
       : super(
@@ -986,6 +1035,7 @@ class _BeerBrandScreenState extends BaseEditorScreenState<BeerBrandScreen> {
   }
 }
 
+// Экран добавления или редактирования пивной пробки
 class BeerCapsScreen extends BaseEditorScreen {
   const BeerCapsScreen({super.key, required SupabaseClient supabase})
       : super(
@@ -1286,8 +1336,7 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
   }
 }
 
-// Россия и регионы с подстановкой supabase:
-
+// Экран выбора региона России
 class RussiaRegionsPage extends StatefulWidget {
   final SupabaseClient supabase;
   const RussiaRegionsPage({Key? key, required this.supabase}) : super(key: key);
@@ -1408,6 +1457,7 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
   }
 }
 
+// Экран выбора пивного бренда для выбранного региона России
 class BrandSelectionPage extends StatelessWidget {
   final String regionName;
   final List<Map<String, String>> brands;
@@ -1478,6 +1528,7 @@ class BrandSelectionPage extends StatelessWidget {
   }
 }
 
+// Экран показа коллекции пробок Россия->Регион->Бренд
 class BeerCollectionPage extends StatelessWidget {
   final String brandName;
   final List<String> beers;
@@ -1528,6 +1579,7 @@ class BeerCollectionPage extends StatelessWidget {
   }
 }
 
+// Экран-заглушка для показа коллекции пробок любой страны кроме России
 class CountryCapsPage extends StatelessWidget {
   final Country country;
   const CountryCapsPage({Key? key, required this.country}) : super(key: key);
