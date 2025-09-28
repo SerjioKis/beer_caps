@@ -22,8 +22,6 @@ final ThemeData orangeBrownTheme = ThemeData(
     onError: Colors.white,
     surface: Color(0xFFFFF3E0),
     onSurface: Colors.brown,
-    background: Color(0xFFFFF3E0),
-    onBackground: Colors.brown,
   ),
   floatingActionButtonTheme: const FloatingActionButtonThemeData(
     backgroundColor: Color(0xFFBF6B00),
@@ -95,11 +93,13 @@ class _CountriesPageState extends State<CountriesPage> {
           .from('country')
           .select('country_name, country_img');
 
+      if (!mounted) return;  // Проверяем, что виджет еще в дереве
       setState(() {
         countries = response.cast<Map<String, dynamic>>();
         isLoading = false;
       });
     } catch (e) {
+      if (!mounted) return;  // Проверяем mounted и здесь тоже
       setState(() {
         isLoading = false;
       });
@@ -135,6 +135,60 @@ class _CountriesPageState extends State<CountriesPage> {
     }
   }
 
+  Widget bodyWidget() {
+    if (isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    } else {
+      return ListView.builder(
+        itemCount: countries.length,
+        itemBuilder: (context, index) {
+          final country = countries[index];
+          final flagUrl = country['country_img'] as String?;
+
+          Widget leadingWidget;
+          if (flagUrl != null && flagUrl.isNotEmpty) {
+            leadingWidget = Image.network(
+              flagUrl,
+              width: 40,
+              height: 30,
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) {
+                return Container(
+                  width: 40,
+                  height: 30,
+                  color: Colors.grey.shade300,
+                  child: const Center(
+                    child: Icon(Icons.broken_image, size: 20),
+                  ),
+                );
+              },
+            );
+          } else {
+            leadingWidget = Container(
+              width: 40,
+              height: 30,
+              color: Colors.grey.shade300,
+              child: const Center(
+                child: Text(
+                  'Нет\nфлага',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 10, color: Colors.grey),
+                ),
+              ),
+            );
+          }
+
+          return ListTile(
+            leading: leadingWidget,
+            title: Text(country['country_name'] ?? 'Без названия'),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            onTap: () => openCountryDetails(country),
+          );
+        },
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -154,50 +208,7 @@ class _CountriesPageState extends State<CountriesPage> {
           ),
         ],
       ),
-      body: isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView.builder(
-              itemCount: countries.length,
-              itemBuilder: (context, index) {
-                final country = countries[index];
-                final flagUrl = country['country_img'] as String?;
-
-                return ListTile(
-                  leading: flagUrl != null && flagUrl.isNotEmpty
-                      ? Image.network(
-                          flagUrl,
-                          width: 40,
-                          height: 30,
-                          fit: BoxFit.contain,
-                          errorBuilder: (context, error, stackTrace) {
-                            return Container(
-                              width: 40,
-                              height: 30,
-                              color: Colors.grey.shade300,
-                              child: const Center(
-                                child: Icon(Icons.broken_image, size: 20),
-                              ),
-                            );
-                          },
-                        )
-                      : Container(
-                          width: 40,
-                          height: 30,
-                          color: Colors.grey.shade300,
-                          child: const Center(
-                            child: Text(
-                              'Нет\nфлага',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 10, color: Colors.grey),
-                            ),
-                          ),
-                        ),
-                  title: Text(country['country_name'] ?? 'Без названия'),
-                  trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                  onTap: () => openCountryDetails(country),
-                );
-              },
-            ),
+      body: bodyWidget(),
     );
   }
 }
@@ -397,6 +408,39 @@ abstract class BaseEditorScreenState<T extends BaseEditorScreen>
   }
 
   Widget buildBody(BuildContext context) {
+    Widget contentWidget;
+    if (isLoading) {
+      contentWidget = const Center(child: CircularProgressIndicator());
+    } else {
+      if (rows.isEmpty) {
+        contentWidget = Center(child: Text('Список ${widget.entityName} пуст'));
+      } else {
+        contentWidget = ListView.builder(
+          itemCount: rows.length,
+          itemBuilder: (context, index) {
+            final row = rows[index];
+            return ListTile(
+              title: Text(row[widget.nameColumn] ?? ''),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.edit, color: Colors.blue),
+                    onPressed: () => startEditing(row),
+                  ),
+                  if (row[widget.idColumn] != null)
+                    IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () => deleteRow(row[widget.idColumn].toString()),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      }
+    }
+
     return Column(
       children: [
         TextField(
@@ -413,34 +457,7 @@ abstract class BaseEditorScreenState<T extends BaseEditorScreen>
         ),
         const SizedBox(height: 20),
         Expanded(
-          child: isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : rows.isEmpty
-                  ? Center(child: Text('Список ${widget.entityName} пуст'))
-                  : ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (context, index) {
-                        final row = rows[index];
-                        return ListTile(
-                          title: Text(row[widget.nameColumn] ?? ''),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit, color: Colors.blue),
-                                onPressed: () => startEditing(row),
-                              ),
-                              if (row[widget.idColumn] != null)
-                                IconButton(
-                                  icon: const Icon(Icons.delete, color: Colors.red),
-                                  onPressed: () =>
-                                      deleteRow(row[widget.idColumn].toString()),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+          child: contentWidget,
         ),
       ],
     );
@@ -570,7 +587,6 @@ class _CountryScreenState extends BaseEditorScreenState<CountryScreen> {
     }
   }
 
-
   @override
   Widget buildBody(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
@@ -589,6 +605,46 @@ class _CountryScreenState extends BaseEditorScreenState<CountryScreen> {
           child: Text('Флаг не выбран', style: TextStyle(color: Colors.grey.shade600)),
         ),
       );
+    }
+
+    Widget buttonChild;
+    if (_uploadingFlagImage) {
+      buttonChild = const CircularProgressIndicator(color: Colors.white);
+    } else {
+      buttonChild = Text(editingRowId == null ? 'Добавить' : 'Сохранить');
+    }
+    
+    Widget contentWidget;
+    if (isLoading) {
+      contentWidget = const Center(child: CircularProgressIndicator());
+    } else {
+      if (rows.isEmpty) {
+        contentWidget = Center(child: Text('Список ${widget.entityName} пуст'));
+      } else {
+        contentWidget = ListView.builder(
+          itemCount: rows.length,
+          itemBuilder: (context, index) {
+            final row = rows[index];
+            return ListTile(
+              title: Text(row[widget.nameColumn] ?? ''),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.edit, color: Colors.blue),
+                    onPressed: () => startEditing(row),
+                  ),
+                  if (row[widget.idColumn] != null)
+                    IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () => deleteRow(row[widget.idColumn].toString()),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      }
     }
 
     return Column(
@@ -614,39 +670,11 @@ class _CountryScreenState extends BaseEditorScreenState<CountryScreen> {
         const SizedBox(height: 10),
         ElevatedButton(
           onPressed: _uploadingFlagImage ? null : () => addOrUpdateRow({}),
-          child: _uploadingFlagImage
-              ? const CircularProgressIndicator(color: Colors.white)
-              : Text(editingRowId == null ? 'Добавить' : 'Сохранить'),
+          child: buttonChild,
         ),
         const SizedBox(height: 20),
         Expanded(
-          child: isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : rows.isEmpty
-                  ? Center(child: Text('Список ${widget.entityName} пуст'))
-                  : ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (context, index) {
-                        final row = rows[index];
-                        return ListTile(
-                          title: Text(row[widget.nameColumn] ?? ''),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit, color: Colors.blue),
-                                onPressed: () => startEditing(row),
-                              ),
-                              if (row[widget.idColumn] != null)
-                                IconButton(
-                                  icon: const Icon(Icons.delete, color: Colors.red),
-                                  onPressed: () => deleteRow(row[widget.idColumn].toString()),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+          child: contentWidget,
         ),
       ],
     );
@@ -778,6 +806,46 @@ class _RegionScreenState extends BaseEditorScreenState<RegionScreen> {
       );
     }
 
+    Widget buttonChild;
+    if (_uploadingRegionImage) {
+      buttonChild = const CircularProgressIndicator(color: Colors.white);
+    } else {
+      buttonChild = Text(editingRowId == null ? 'Добавить' : 'Сохранить');
+    }
+
+    Widget contentWidget;
+    if (isLoading) {
+      contentWidget = const Center(child: CircularProgressIndicator());
+    } else {
+      if (rows.isEmpty) {
+        contentWidget = Center(child: Text('Список ${widget.entityName} пуст'));
+      } else {
+        contentWidget = ListView.builder(
+          itemCount: rows.length,
+          itemBuilder: (context, index) {
+            final row = rows[index];
+            return ListTile(
+              title: Text(row[widget.nameColumn] ?? ''),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.edit, color: Colors.blue),
+                    onPressed: () => startEditing(row),
+                  ),
+                  if (row[widget.idColumn] != null)
+                    IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () => deleteRow(row[widget.idColumn].toString()),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      }
+    }
+
     return Column(
       children: [
         ElevatedButton(
@@ -800,39 +868,11 @@ class _RegionScreenState extends BaseEditorScreenState<RegionScreen> {
         const SizedBox(height: 10),
         ElevatedButton(
           onPressed: _uploadingRegionImage ? null : () => addOrUpdateRow({}),
-          child: _uploadingRegionImage
-              ? const CircularProgressIndicator(color: Colors.white)
-              : Text(editingRowId == null ? 'Добавить' : 'Сохранить'),
+          child: buttonChild,
         ),
         const SizedBox(height: 20),
         Expanded(
-          child: isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : rows.isEmpty
-                  ? Center(child: Text('Список ${widget.entityName} пуст'))
-                  : ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (context, index) {
-                        final row = rows[index];
-                        return ListTile(
-                          title: Text(row[widget.nameColumn] ?? ''),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit, color: Colors.blue),
-                                onPressed: () => startEditing(row),
-                              ),
-                              if (row[widget.idColumn] != null)
-                                IconButton(
-                                  icon: const Icon(Icons.delete, color: Colors.red),
-                                  onPressed: () => deleteRow(row[widget.idColumn].toString()),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+          child: contentWidget,
         ),
       ],
     );
@@ -974,6 +1014,46 @@ class _BeerBrandScreenState extends BaseEditorScreenState<BeerBrandScreen> {
       );
     }
 
+    Widget buttonChild;
+    if (uploadingImage) {
+      buttonChild = const CircularProgressIndicator(color: Colors.white);
+    } else {
+      buttonChild = Text(editingRowId == null ? 'Добавить' : 'Сохранить');
+    }
+
+    Widget contentWidget;
+    if (isLoading) {
+      contentWidget = const Center(child: CircularProgressIndicator());
+    } else {
+      if (rows.isEmpty) {
+        contentWidget = Center(child: Text(widget.entityName));
+      } else {
+        contentWidget = ListView.builder(
+          itemCount: rows.length,
+          itemBuilder: (context, index) {
+            final row = rows[index];
+            return ListTile(
+              title: Text(row[widget.nameColumn] ?? ''),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.edit, color: Colors.blue),
+                    onPressed: () => startEditing(row),
+                  ),
+                  if (row[widget.idColumn] != null)
+                    IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () => deleteRow(row[widget.idColumn].toString()),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      }
+    }
+
     return Column(
       children: [
         ElevatedButton(
@@ -996,39 +1076,11 @@ class _BeerBrandScreenState extends BaseEditorScreenState<BeerBrandScreen> {
         const SizedBox(height: 10),
         ElevatedButton(
           onPressed: uploadingImage ? null : () => addOrUpdateRow({}),
-          child: uploadingImage
-              ? const CircularProgressIndicator(color: Colors.white)
-              : Text(editingRowId == null ? 'Добавить' : 'Сохранить'),
+          child: buttonChild,
         ),
         const SizedBox(height: 20),
         Expanded(
-          child: isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : rows.isEmpty
-                  ? Center(child: Text(widget.entityName))
-                  : ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (context, index) {
-                        final row = rows[index];
-                        return ListTile(
-                          title: Text(row[widget.nameColumn] ?? ''),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit, color: Colors.blue),
-                                onPressed: () => startEditing(row),
-                              ),
-                              if (row[widget.idColumn] != null)
-                                IconButton(
-                                  icon: const Icon(Icons.delete, color: Colors.red),
-                                  onPressed: () => deleteRow(row[widget.idColumn].toString()),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+          child: contentWidget,
         ),
       ],
     );
@@ -1207,7 +1259,82 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
   @override
   Widget buildBody(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
-    final imageSize = screenWidth * 2 / 3 > 300 ? 300.0 : screenWidth * 2 / 3;
+    final imageSize = (screenWidth * 2 / 3 > 300) ? 300.0 : (screenWidth * 2 / 3);
+    Widget imageWidget;
+    if (_selectedImageFile != null) {
+      imageWidget = Image.file(_selectedImageFile!, fit: BoxFit.contain);
+    } else {
+      if (_capImageUrl != null && _capImageUrl!.startsWith('http')) {
+        imageWidget = Image.network(_capImageUrl!, fit: BoxFit.contain);
+      } else {
+        imageWidget = Container(
+          color: Colors.grey.shade300,
+          child: Center(
+            child: Text(
+              'Изображение не выбрано',
+              style: TextStyle(color: Colors.grey.shade600),
+            ),
+          ),
+        );
+      }
+    }
+
+    Widget buttonChild;
+    if (_uploadingImage) {
+      buttonChild = const CircularProgressIndicator(color: Colors.white);
+    } else {
+      buttonChild = Text(editingRowId == null ? 'Добавить' : 'Сохранить');
+    }
+
+    Widget contentWidget;
+    if (isLoading) {
+      contentWidget = const Center(child: CircularProgressIndicator());
+    } else {
+      if (rows.isEmpty) {
+        contentWidget = Center(child: Text('Список ${widget.entityName} пуст'));
+      } else {
+        contentWidget = ListView.builder(
+          itemCount: rows.length,
+          itemBuilder: (context, index) {
+            final row = rows[index];
+            String brandName = brandOptions.firstWhere(
+              (b) => b['id_brand'].toString() == row['brand_id']?.toString(),
+              orElse: () => {'brand_name': '-'},
+            )['brand_name'];
+            String regionName = regionOptions.firstWhere(
+              (r) => r['id_region'].toString() == row['region_id']?.toString(),
+              orElse: () => {'region_name': '-'},
+            )['region_name'];
+            String countryName = countryOptions.firstWhere(
+              (c) => c['id_country'].toString() == row['country_id']?.toString(),
+              orElse: () => {'country_name': '-'},
+            )['country_name'];
+
+            return ListTile(
+              // Показать ID записи вместо URL
+              title: Text('Пробка №${row[widget.idColumn] ?? ''}'),
+              subtitle: Text(
+                  'Пивной бренд: $brandName\nРегион: $regionName\nСтрана: $countryName'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.edit, color: Colors.blue),
+                    onPressed: () => startEditing(row),
+                  ),
+                  if (row[widget.idColumn] != null)
+                    IconButton(
+                      icon: const Icon(Icons.delete, color: Colors.red),
+                      onPressed: () => deleteRow(row[widget.idColumn].toString()),
+                    ),
+                ],
+              ),
+            );
+          },
+        );
+      }
+    }
+
     return Column(
       children: [
         ElevatedButton(
@@ -1218,19 +1345,7 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
         SizedBox(
           width: imageSize,
           height: imageSize,
-          child: _selectedImageFile != null
-              ? Image.file(_selectedImageFile!, fit: BoxFit.contain)
-              : (_capImageUrl != null && _capImageUrl!.startsWith('http')
-                  ? Image.network(_capImageUrl!, fit: BoxFit.contain)
-                  : Container(
-                      color: Colors.grey.shade300,
-                      child: Center(
-                        child: Text(
-                          'Изображение не выбрано',
-                          style: TextStyle(color: Colors.grey.shade600),
-                        ),
-                      ),
-                    )),
+          child: imageWidget,
         ),
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
@@ -1271,57 +1386,11 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
         const SizedBox(height: 10),
         ElevatedButton(
           onPressed: _uploadingImage ? null : () => addOrUpdateRow({}),
-          child: _uploadingImage
-              ? const CircularProgressIndicator(color: Colors.white)
-              : Text(editingRowId == null ? 'Добавить' : 'Сохранить'),
+          child: buttonChild,
         ),
         const SizedBox(height: 20),
         Expanded(
-          child: isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : rows.isEmpty
-                  ? Center(child: Text('Список ${widget.entityName} пуст'))
-                  : ListView.builder(
-                      itemCount: rows.length,
-                      itemBuilder: (context, index) {
-                        final row = rows[index];
-                        String brandName = brandOptions.firstWhere(
-                          (b) => b['id_brand'].toString() ==
-                              row['brand_id']?.toString(),
-                          orElse: () => {'brand_name': '-'},
-                        )['brand_name'];
-                        String regionName = regionOptions.firstWhere(
-                          (r) => r['id_region'].toString() ==
-                              row['region_id']?.toString(),
-                          orElse: () => {'region_name': '-'},
-                        )['region_name'];
-                        String countryName = countryOptions.firstWhere(
-                          (c) => c['id_country'].toString() ==
-                              row['country_id']?.toString(),
-                          orElse: () => {'country_name': '-'},
-                        )['country_name'];
-                        return ListTile(
-                          // Показать ID записи вместо URL
-                          title: Text('Пробка №${row[widget.idColumn] ?? ''}'),
-                          subtitle: Text(
-                              'Пивной бренд: $brandName\nРегион: $regionName\nСтрана: $countryName'),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit, color: Colors.blue),
-                                onPressed: () => startEditing(row),
-                              ),
-                              if (row[widget.idColumn] != null)
-                                IconButton(
-                                  icon: const Icon(Icons.delete, color: Colors.red),
-                                  onPressed: () => deleteRow(row[widget.idColumn].toString()),
-                                ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+          child: contentWidget,
         ),
       ],
     );
