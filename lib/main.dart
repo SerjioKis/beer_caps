@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as path;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:auto_size_text/auto_size_text.dart';
 
 final ThemeData orangeBrownTheme = ThemeData(
   primaryColor: const Color(0xFFBF6B00),
@@ -1414,23 +1415,13 @@ class RussiaRegionsPage extends StatefulWidget {
 }
 
 class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
-  final List<Map<String, String>> regions = const [
-    {'name': 'Москва', 'image': 'moscow.png'},
-    {'name': 'Санкт-Петербург', 'image': 'piter.png'},
-    {'name': 'Новосибирск', 'image': 'novosib.png'},
-    {'name': 'Казань', 'image': 'tatarstan.png'},
-    {'name': 'Екатеринбург', 'image': 'sverdlovsk.png'},
-    {'name': 'Нижний Новгород', 'image': 'nnovgorod.png'},
-    {'name': 'Челябинск', 'image': 'chelyabinsk.png'},
-    {'name': 'Самара', 'image': 'samara.png'},
-    {'name': 'Омск', 'image': 'omsk.png'},
-    {'name': 'Ростов-на-Дону', 'image': 'rostov-nd.png'},
-  ];
+  List<Map<String, dynamic>> regions = [];
+  bool isLoading = true;
 
   String? _selectedRegionImage;
 
   final Map<String, List<Map<String, String>>> regionBrands = const {
-    'Москва': [
+    'Москва и Московская обл': [
       {'name': 'Эфес', 'image': 'efes.png'},
       {'name': 'Москворецкий ПЗ', 'image': 'moskvoretskiy.png'},
       {'name': 'Очаково', 'image': 'ochakovo.png'},
@@ -1450,6 +1441,34 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
     'Эфес': ['dummy', 'dummy', 'dummy'],
   };
 
+  @override
+  void initState() {
+    super.initState();
+    fetchRegions();
+  }
+
+  Future<void> fetchRegions() async {
+    setState(() {
+      isLoading = true;
+    });
+    try {
+      final response = await widget.supabase
+        .from('region')
+        .select('id_region, region_name, region_img');
+      setState(() {
+        regions = response.cast<Map<String, dynamic>>();
+      });
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ошибка загрузки регионов'))
+      );
+    } finally {
+      setState(() {
+        isLoading = false;
+      });
+    }
+  }
+
   void _openBrandSelection(String regionName) {
     final brands = regionBrands[regionName] ?? [];
     Navigator.push(
@@ -1466,9 +1485,15 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Выбор региона России')),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Регионы России'),
+        title: const Text('Выбор региона России'),
       ),
       body: Padding(
         padding: const EdgeInsets.all(12),
@@ -1482,12 +1507,13 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
           ),
           itemBuilder: (context, index) {
             final region = regions[index];
-            final regionName = region['name']!;
-            final isSelected = region['image'] == _selectedRegionImage;
+            final regionName = region['region_name'] ?? '';
+            final imgUrl = region['region_img'];
+            final isSelected = region['region_img'] == _selectedRegionImage;
             return GestureDetector(
               onTap: () {
                 setState(() {
-                  _selectedRegionImage = isSelected ? null : region['image'];
+                  _selectedRegionImage = isSelected ? null : region['region_img'];
                 });
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text('Выбран регион: $regionName')),
@@ -1510,12 +1536,67 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
                     ),
                   ],
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: Image.asset(
-                    'assets/russia_region/${region['image']}',
-                    fit: BoxFit.contain,
-                  ),
+                padding: const EdgeInsets.all(8),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final maxHeight = constraints.maxHeight;
+                    final maxWidth = constraints.maxWidth;
+
+                    // Область для текста занимает примерно 25%, остальное для изображения
+                    final textHeight = maxHeight * 0.25;
+                    final imageHeight = maxHeight - textHeight;
+                    final imageWidth = maxWidth * 0.75;
+
+                    Widget _buildRegionImage(String? imgUrl, double imageWidth, double imageHeight) {
+                      if (imgUrl != null && imgUrl.isNotEmpty) {
+                        return Image.network(
+                          imgUrl,
+                          width: imageWidth,
+                          height: imageHeight.clamp(40.0, double.infinity),
+                          fit: BoxFit.contain,
+                        );
+                      } else {
+                        return Container(
+                          width: imageWidth,
+                          height: imageHeight.clamp(40.0, double.infinity),
+                          color: Colors.grey.shade300,
+                          child: Center(
+                            child: Text(
+                              'Нет изображения',
+                              style: TextStyle(color: Colors.grey.shade600),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        );
+                      }
+                    }
+
+                    return Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _buildRegionImage(imgUrl, imageWidth, imageHeight),
+                        SizedBox(
+                          height: textHeight,
+                          child: AutoSizeText(
+                            regionName,
+                            style: TextStyle(
+                              color: Colors.orange.shade800,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            wrapWords: true,
+                            overflowReplacement: Text(
+                              regionName,
+                              style: TextStyle(
+                                color: Colors.orange.shade800,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             );
