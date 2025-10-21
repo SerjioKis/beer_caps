@@ -1209,7 +1209,7 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
     if (selectedCountryId == null ||
         selectedRegionId == null ||
         selectedBrandId == null) {
-      _showError('Пожалуйста, выберите Страну, Регион и Пивной бренд');
+      _showError('Пожалуйста, выберите страну, регион и бренд');
       return;
     }
     setState(() {
@@ -1220,6 +1220,7 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
       if (_selectedImageFile != null) {
         final fileName = sanitizeFileName(_selectedImageFile!.path);
         final bytes = await _selectedImageFile!.readAsBytes();
+        // Загружаем изображение в bucket beercaps
         await widget.supabase.storage.from('beercaps').uploadBinary(fileName, bytes);
         imageUrl = widget.supabase.storage.from('beercaps').getPublicUrl(fileName);
       } else if (_capImageUrl != null) {
@@ -1239,7 +1240,21 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
             .from(widget.tableName)
             .update(dataToSave)
             .eq(widget.idColumn, editingRowId!);
-        editingRowId = null;
+      }
+
+      // После добавления/обновления пивной пробки проверяем и добавляем связь регион-бренд в relations
+      final existingRelations = await widget.supabase
+          .from('relations')
+          .select()
+          .eq('id_region', selectedRegionId!)
+          .eq('id_brand', selectedBrandId!)
+          .limit(1);
+
+      if ((existingRelations as List).isEmpty) {
+        await widget.supabase.from('relations').insert({
+          'id_region': selectedRegionId,
+          'id_brand': selectedBrandId,
+        });
       }
       _selectedImageFile = null;
       _capImageUrl = null;
@@ -1455,8 +1470,18 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
       final response = await widget.supabase
         .from('region')
         .select('id_region, region_name, region_img');
+
+      final List<Map<String, dynamic>> loadedRegions = response.cast<Map<String, dynamic>>() ?? [];
+
+      // Сортировка по region_name по алфавиту (русский алфавит)
+      loadedRegions.sort((a, b) {
+        final nameA = (a['region_name'] ?? '') as String;
+        final nameB = (b['region_name'] ?? '') as String;
+        return nameA.toLowerCase().compareTo(nameB.toLowerCase());
+      });
+
       setState(() {
-        regions = response.cast<Map<String, dynamic>>();
+        regions = loadedRegions;
       });
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
