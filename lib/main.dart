@@ -1429,32 +1429,12 @@ class RussiaRegionsPage extends StatefulWidget {
   _RussiaRegionsPageState createState() => _RussiaRegionsPageState();
 }
 
+// Экран выбора региона России с подгрузкой брендов по выбранному региону
 class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
   List<Map<String, dynamic>> regions = [];
   bool isLoading = true;
 
   String? _selectedRegionImage;
-
-  final Map<String, List<Map<String, String>>> regionBrands = const {
-    'Москва и Московская обл': [
-      {'name': 'Эфес', 'image': 'efes.png'},
-      {'name': 'Москворецкий ПЗ', 'image': 'moskvoretskiy.png'},
-      {'name': 'Очаково', 'image': 'ochakovo.png'},
-      {'name': 'Хамовники', 'image': 'khamovniki.png'},
-      {'name': 'ПЗ Останкинский', 'image': 'ostankinskiy.png'},
-      {'name': 'Новая Медоварня', 'image': 'novaya_medovarnya.png'},
-      {'name': 'Бадаевское', 'image': 'badaevskoe.png'},
-      {'name': 'Московская ПК', 'image': 'moskovskaya_pk.png'},
-      {'name': 'Клинское', 'image': 'klinskoe.png'},
-      {'name': 'Волковская Пивоварня', 'image': 'volkovskaya_pivovarnya.png'},
-      {'name': 'Довгань', 'image': 'dovgan.png'},
-      {'name': 'Ранова', 'image': 'ranova.png'},
-    ],
-  };
-
-  final Map<String, List<String>> brandBeers = const {
-    'Эфес': ['dummy', 'dummy', 'dummy'],
-  };
 
   @override
   void initState() {
@@ -1494,18 +1474,58 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
     }
   }
 
-  void _openBrandSelection(String regionName) {
-    final brands = regionBrands[regionName] ?? [];
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => BrandSelectionPage(
-          regionName: regionName,
-          brands: brands,
-          brandBeers: brandBeers,
+  Future<void> _openBrandSelection(Map<String, dynamic> region) async {
+    final String regionName = region['region_name'] ?? '';
+    final String regionId = region['id_region'].toString();
+
+    try {
+      // 1. Запрос к таблице relations для получения id брендов по id_region
+      final relationsResponse = await widget.supabase
+          .from('relations')
+          .select('id_brand')
+          .eq('id_region', regionId);
+
+      List brandIds = (relationsResponse as List).map((e) => e['id_brand'].toString()).toList();
+
+      if (brandIds.isEmpty) {
+        // Если бренд по региону нет, передаем пустой список
+        brandIds = [];
+      }
+
+      // 2. Запрос брендов по списку id_brand в таблице brands
+      final brandsResponse = await widget.supabase
+          .from('beer_brand')
+          .select('id_brand, brand_name, brand_img')
+          .filter('id_brand', 'in', '(${brandIds.join(",")})');
+
+
+      // Преобразуем в список Map<String, String> для BrandSelectionPage
+      List<Map<String, String>> brands = (brandsResponse as List).map((b) {
+        return {
+          'id_brand': b['id_brand'].toString(),
+          'name': b['brand_name'].toString(),
+          'image': b['brand_img'].toString(),
+        };
+      }).toList();
+
+      // 3. Переход на экран выбора бренда с передачей списка брендов региона
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => BrandSelectionPage(
+            regionName: regionName,
+            brands: brands,
+            brandBeers: {},
+          ),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ошибка загрузки брендов: $e')),
+      );
+    }
   }
 
   @override
@@ -1543,7 +1563,7 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text('Выбран регион: $regionName')),
                 );
-                _openBrandSelection(regionName);
+                _openBrandSelection(region);
               },
               child: Container(
                 decoration: BoxDecoration(
@@ -1572,18 +1592,18 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
                     final imageHeight = maxHeight - textHeight;
                     final imageWidth = maxWidth * 0.75;
 
-                    Widget _buildRegionImage(String? imgUrl, double imageWidth, double imageHeight) {
+                    Widget _buildRegionImage(String? imgUrl, double width, double height) {
                       if (imgUrl != null && imgUrl.isNotEmpty) {
                         return Image.network(
                           imgUrl,
-                          width: imageWidth,
-                          height: imageHeight.clamp(40.0, double.infinity),
+                          width: width,
+                          height: height.clamp(40.0, double.infinity),
                           fit: BoxFit.contain,
                         );
                       } else {
                         return Container(
-                          width: imageWidth,
-                          height: imageHeight.clamp(40.0, double.infinity),
+                          width: width,
+                          height: height.clamp(40.0, double.infinity),
                           color: Colors.grey.shade300,
                           child: Center(
                             child: Text(
@@ -1672,6 +1692,27 @@ class BrandSelectionPage extends StatelessWidget {
           itemBuilder: (context, index) {
             final brand = brands[index];
             final brandName = brand['name']!;
+
+            Widget brandWidget() {
+              if (brand['image'] != null && brand['image']!.isNotEmpty) {
+                return Image.network(
+                  brand['image']!,
+                  fit: BoxFit.contain,
+                );
+              } else {
+                return Container(
+                  color: Colors.grey.shade300,
+                  child: Center(
+                    child: Text(
+                      'Нет изображения',
+                      style: TextStyle(color: Colors.grey.shade600),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                );
+              }
+            }
+
             return GestureDetector(
               onTap: () => _openBeerCollection(context, brandName),
               child: Container(
@@ -1689,10 +1730,7 @@ class BrandSelectionPage extends StatelessWidget {
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(8.0),
-                  child: Image.asset(
-                    'assets/russia_brands/${brand['image']}',
-                    fit: BoxFit.contain,
-                  ),
+                  child: brandWidget(),
                 ),
               ),
             );
