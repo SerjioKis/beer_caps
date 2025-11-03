@@ -1865,7 +1865,7 @@ class BeerCapDetailsPage extends StatelessWidget {
     final id = beerCapData['id_beercaps'];
     final response = await supabase
         .from('beer_caps')
-        .select('id_beercaps, image_url, country_id, region_id, brand_id')
+        .select('id_beercaps, image_url, country_id, region_id, brand_id, country(country_name, country_img), region(region_name, region_img), beer_brand(brand_name, brand_img)')
         .eq('id_beercaps', id)
         .maybeSingle();
 
@@ -1875,9 +1875,40 @@ class BeerCapDetailsPage extends StatelessWidget {
     return null;
   }
 
+  Widget _buildInfoRow(String? imgUrl, String text) {
+    const double iconSize = 48;
+    return Row(
+      children: [
+        if (imgUrl != null && imgUrl.isNotEmpty)
+          Image.network(
+            imgUrl,
+            width: iconSize,
+            height: iconSize,
+            fit: BoxFit.contain,
+          )
+        else
+          Container(
+            width: iconSize,
+            height: iconSize,
+            color: Colors.grey.shade300,
+            child: const Icon(Icons.image_not_supported, size: 16),
+          ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final imageUrl = beerCapData['image_url'] ?? '';
+    // ширина экрана для вычисления размера изображения
+    final screenWidth = MediaQuery.of(context).size.width;
+    final imageWidth = screenWidth * 0.75;
 
     return Scaffold(
       appBar: AppBar(
@@ -1894,29 +1925,61 @@ class BeerCapDetailsPage extends StatelessWidget {
           }
 
           final cap = snapshot.data!;
+          final imageUrl = cap['image_url'] as String? ?? '';
+
+          // Получаем данные страны, региона, бренда с учетом возможных null
+          final country = cap['country'] as Map<String, dynamic>?;
+          final region = cap['region'] as Map<String, dynamic>?;
+          final brand = cap['beer_brand'] as Map<String, dynamic>?;
+
+          Widget beerCapImage() {
+            if (imageUrl.isNotEmpty) {
+              return Image.network(imageUrl, fit: BoxFit.contain);
+            } else {
+              return Container(
+                color: Colors.grey.shade300,
+                child: const Center(child: Text('Нет изображения')),
+              );
+            }
+          }
 
           return Padding(
             padding: const EdgeInsets.all(16.0),
             child: ListView(
               children: [
-                if (imageUrl.isNotEmpty)
-                  Image.network(imageUrl, height: 200, fit: BoxFit.contain)
-                else
-                  Container(
-                    height: 200,
-                    color: Colors.grey.shade300,
-                    child: const Center(child: Text('Нет изображения')),
+                Container(
+                  width: imageWidth,
+                  height: imageWidth,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: Colors.grey.shade400, width: 2),
                   ),
-                const SizedBox(height: 16),
-                Text(
-                  'ID пробки: ${cap['id_beercaps']}',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  clipBehavior: Clip.hardEdge,
+                  child: beerCapImage(),
                 ),
-                const SizedBox(height: 8),
-                Text('Страна ID: ${cap['country_id']}'),
-                Text('Регион ID: ${cap['region_id']}'),
-                Text('Бренд ID: ${cap['brand_id']}'),
-                // Можно добавить дополнительные поля и загрузить данные из связанных таблиц для отображения имен
+                const SizedBox(height: 16),
+                if (country != null)
+                  _buildInfoRow(
+                    country['country_img'] as String?,
+                    country['country_name'] as String? ?? '',
+                  ),
+                const SizedBox(height: 12),
+                if (country != null &&
+                    (country['country_name']?.toString().toLowerCase() == 'россия') &&
+                    region != null)
+                  _buildInfoRow(
+                    region['region_img'] as String?,
+                    region['region_name'] as String? ?? '',
+                  ),
+                if (country != null &&
+                    (country['country_name']?.toString().toLowerCase() == 'россия') &&
+                    region != null)
+                  const SizedBox(height: 12),
+                if (brand != null)
+                  _buildInfoRow(
+                    brand['brand_img'] as String?,
+                    brand['brand_name'] as String? ?? '',
+                  ),
               ],
             ),
           );
