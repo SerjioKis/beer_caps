@@ -1512,9 +1512,9 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
       Navigator.push(
         context,
         MaterialPageRoute(
-          builder: (_) => BrandSelectionPage(
+          builder: (_) => RegionBrandsCapsPage(
+            regionId: regionId,
             regionName: regionName,
-            brands: brands,
             supabase: widget.supabase,
           ),
         ),
@@ -1651,174 +1651,201 @@ class _RussiaRegionsPageState extends State<RussiaRegionsPage> {
   }
 }
 
-// Экран выбора пивного бренда для выбранного региона России
-class BrandSelectionPage extends StatelessWidget {
+// Экран показа пробок брендов выбранного региона России
+class RegionBrandsCapsPage extends StatefulWidget {
+  final String regionId;
   final String regionName;
-  final List<Map<String, String>> brands;
   final SupabaseClient supabase;
-  const BrandSelectionPage({
+
+  const RegionBrandsCapsPage({
     Key? key,
+    required this.regionId,
     required this.regionName,
-    required this.brands,
     required this.supabase,
   }) : super(key: key);
 
-  Future<void> openBeerCapsByBrand(BuildContext context, String brandId, String brandName) async {
-    // Запрос пробок из Supabase по brand_id
-    final response = await supabase
-        .from('beer_caps')
-        .select('id_beercaps, image_url, country_id, region_id, brand_id')
-        .eq('brand_id', brandId);
-
-    List<Map<String, dynamic>> caps = [];
-    caps = List<Map<String, dynamic>>.from(response);
-
-    // Переход на экран отображения пробок
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => BeerCapsDisplayPage(
-          brandName: brandName,
-          beerCaps: caps,
-          supabase: supabase,
-        ),
-      ),
-    );
-  }
-
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('Бренды региона $regionName'),
-      ),
-      body: GridView.builder(
-        padding: const EdgeInsets.all(12),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
-          childAspectRatio: 1.0,
-        ),
-        itemCount: brands.length,
-        itemBuilder: (context, index) {
-          final brand = brands[index];
-          final brandName = brand['name'] ?? 'Без имени';
-          final brandImage = brand['image'];
-
-          Widget brandImageWidget() {
-            if (brandImage != null && brandImage.isNotEmpty) {
-              return Image.network(brandImage, fit: BoxFit.contain);
-            } else {
-              return Center(
-                child: Text(
-                  brandName,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.grey),
-                ),
-              );
-            }
-          }
-
-          return GestureDetector(
-            onTap: () => openBeerCapsByBrand(context, brand['id_brand']!, brandName),
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.grey.shade300),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black12,
-                    blurRadius: 4,
-                    offset: Offset(1, 2),
-                  ),
-                ],
-                color: Colors.white,
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: brandImageWidget(),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  _RegionBrandsCapsPageState createState() => _RegionBrandsCapsPageState();
 }
 
-class BeerCapsDisplayPage extends StatelessWidget {
-  final String brandName;
-  final List<Map<String, dynamic>> beerCaps;
-  final SupabaseClient supabase;
+class _RegionBrandsCapsPageState extends State<RegionBrandsCapsPage> {
+  List<Map<String, dynamic>> brandsWithCaps = [];
+  bool isLoading = true;
 
-  const BeerCapsDisplayPage({
-    Key? key,
-    required this.brandName,
-    required this.beerCaps,
-    required this.supabase,
-  }) : super(key: key);
+  @override
+  void initState() {
+    super.initState();
+    fetchBrandsAndCaps();
+  }
 
-  void openBeerCapDetails(BuildContext context, Map<String, dynamic> capData) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => BeerCapDetailsPage(
-          beerCapData: capData,
-          supabase: supabase,
-        ),
-      ),
-    );
+  Future<void> fetchBrandsAndCaps() async {
+    setState(() {
+      isLoading = true;
+    });
+
+    try {
+      // 1. Получаем бренды для региона из relations
+      final relationsResponse = await widget.supabase
+          .from('relations')
+          .select('id_brand')
+          .eq('id_region', widget.regionId);
+      final brandIds = (relationsResponse as List)
+          .map((e) => e['id_brand'].toString())
+          .toList();
+
+      if (brandIds.isEmpty) {
+        setState(() {
+          brandsWithCaps = [];
+          isLoading = false;
+        });
+        return;
+      }
+
+      // 2. Получаем данные брендов из beer_brand
+      final brandsResponse = await widget.supabase
+          .from('beer_brand')
+          .select('id_brand, brand_name, brand_img')
+          .filter('id_brand', 'in', '(${brandIds.join(",")})');
+
+      List<Map<String, dynamic>> combinedList = [];
+
+      // 3. Для каждого бренда получаем пробки по региону и бренду
+      for (var brand in brandsResponse) {
+        final capsResponse = await widget.supabase
+            .from('beer_caps')
+            .select('id_beercaps, image_url')
+            .eq('region_id', widget.regionId)
+            .eq('brand_id', brand['id_brand']);
+
+        combinedList.add({
+          'brand': brand,
+          'caps': capsResponse,
+        });
+      }
+
+      setState(() {
+        brandsWithCaps = combinedList;
+        isLoading = false;
+      });
+    } catch (e) {
+      setState(() {
+        isLoading = false;
+      });
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Ошибка загрузки данных: $e')));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: Text(widget.regionName)),
+        body: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return Scaffold(
-      appBar: AppBar(
-        title: Text('Пробки бренда $brandName'),
-      ),
-      body: Padding(
+      appBar: AppBar(title: Text(widget.regionName)),
+      body: ListView.separated(
         padding: const EdgeInsets.all(12),
-        child: GridView.builder(
-          itemCount: beerCaps.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2, mainAxisSpacing: 12, crossAxisSpacing: 12, childAspectRatio: 1.0,
-          ),
-          itemBuilder: (context, index) {
-            final cap = beerCaps[index];
-            final imageUrl = cap['image_url'] ?? '';
+        itemCount: brandsWithCaps.length,
+        separatorBuilder: (_, __) => Divider(color: Color(0xFF6B4C00)),
+        itemBuilder: (context, index) {
+          final brand = brandsWithCaps[index]['brand'];
+          final caps = brandsWithCaps[index]['caps'] as List<dynamic>;
 
-            Widget capImage() {
-              if (imageUrl.isNotEmpty) {
-                return Image.network(imageUrl, fit: BoxFit.contain);
-              } else {
-                return Center(
-                  child: Text(
-                    'Нет изображения',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.grey),
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (brand['brand_img'] != null && brand['brand_img'].isNotEmpty)
+                    Image.network(
+                      brand['brand_img'],
+                      width: 60,
+                      height: 60,
+                      fit: BoxFit.contain,
+                    )
+                  else
+                    Container(
+                      width: 40,
+                      height: 40,
+                      color: Colors.grey.shade300,
+                      child: const Icon(Icons.image_not_supported),
+                    ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      brand['brand_name'] ?? '',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      softWrap: true,
+                      overflow: TextOverflow.visible,
+                    ),
                   ),
-                );
-              }
-            }
-
-            return GestureDetector(
-              onTap: () => openBeerCapDetails(context, cap),
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.grey.shade300),
-                  boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4, offset: Offset(1, 2))],
-                  color: Colors.white,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: capImage(),
-                ),
+                ],
               ),
-            );
-          },
-        ),
+              const SizedBox(height: 8),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: caps.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  crossAxisSpacing: 8,
+                  mainAxisSpacing: 8,
+                ),
+                itemBuilder: (context, capIndex) {
+                  final cap = caps[capIndex];
+
+                  Widget capImage() {
+                    if (cap['image_url'] != null && cap['image_url'].isNotEmpty) {
+                      return Image.network(
+                        cap['image_url'],
+                        fit: BoxFit.contain,
+                      );
+                    } else {
+                      return Center(
+                        child: Text(
+                          'Без изображения',
+                          style: TextStyle(color: Colors.grey.shade600),
+                          textAlign: TextAlign.center,
+                        ),
+                      );
+                    }
+                  }
+
+                  return GestureDetector(
+                    onTap: () {
+                      // Открыть экран полной информации о пробке
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => BeerCapDetailsPage(
+                            beerCapData: cap,
+                            supabase: widget.supabase,
+                          ),
+                        ),
+                      );
+                    },
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.grey.shade300),
+                        color: Colors.white,
+                      ),
+                      child: capImage(),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+            ],
+          );
+        },
       ),
     );
   }
