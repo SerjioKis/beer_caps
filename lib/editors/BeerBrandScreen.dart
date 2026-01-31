@@ -108,25 +108,21 @@ class _BeerBrandScreenState extends BaseEditorScreenState<BeerBrandScreen> {
   @override
   Widget buildBody(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
-    final imageWidth = screenWidth * 2 / 3;
+    final imageSize = (screenWidth * 2 / 3 > 300) ? 300.0 : (screenWidth * 2 / 3);
 
     Widget brandImageWidget;
     if (selectedImageFile != null) {
       brandImageWidget = Image.file(
         selectedImageFile!,
         fit: BoxFit.contain,
-        width: imageWidth,
       );
     } else if (brandImageUrl != null && brandImageUrl!.startsWith('http')) {
       brandImageWidget = Image.network(
         brandImageUrl!,
         fit: BoxFit.contain,
-        width: imageWidth,
       );
     } else {
       brandImageWidget = Container(
-        width: imageWidth,
-        height: imageWidth * 2 / 3,
         color: Colors.grey.shade300,
         child: Center(
           child: Text(
@@ -186,7 +182,8 @@ class _BeerBrandScreenState extends BaseEditorScreenState<BeerBrandScreen> {
         ),
         const SizedBox(height: 10),
         SizedBox(
-          width: imageWidth,
+          width: imageSize,
+          height: imageSize,
           child: brandImageWidget,
         ),
         const SizedBox(height: 10),

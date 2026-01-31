@@ -194,20 +194,18 @@ class _BeerCapsScreenState extends BaseEditorScreenState<BeerCapsScreen> {
     Widget imageWidget;
     if (_selectedImageFile != null) {
       imageWidget = Image.file(_selectedImageFile!, fit: BoxFit.contain);
+    } else if (_capImageUrl != null && _capImageUrl!.startsWith('http')) {
+      imageWidget = Image.network(_capImageUrl!, fit: BoxFit.contain);
     } else {
-      if (_capImageUrl != null && _capImageUrl!.startsWith('http')) {
-        imageWidget = Image.network(_capImageUrl!, fit: BoxFit.contain);
-      } else {
-        imageWidget = Container(
-          color: Colors.grey.shade300,
-          child: Center(
-            child: Text(
-              'Изображение не выбрано',
-              style: TextStyle(color: Colors.grey.shade600),
-            ),
+      imageWidget = Container(
+        color: Colors.grey.shade300,
+        child: Center(
+          child: Text(
+            'Изображение не выбрано',
+            style: TextStyle(color: Colors.grey.shade600),
           ),
-        );
-      }
+        ),
+      );
     }
 
     Widget buttonChild;
